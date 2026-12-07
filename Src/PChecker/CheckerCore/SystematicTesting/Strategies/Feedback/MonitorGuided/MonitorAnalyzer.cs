@@ -10,6 +10,9 @@ using System.Collections.Generic;
 using System.Linq;
 using ASTEvent = Plang.Compiler.TypeChecker.AST.Declarations.Event;
 using RuntimeEvent = PChecker.Runtime.Events.Event;
+using Location = PChecker.SystematicTesting.Strategies.Feedback.MonitorGuided.AutomatonMonitorGuidance.Location;
+using Transition = PChecker.SystematicTesting.Strategies.Feedback.MonitorGuided.AutomatonMonitorGuidance.Transition;
+using static PChecker.SystematicTesting.Strategies.Feedback.MonitorGuided.SymbolicExecution.SymExprFactory;
 
 namespace PChecker.SystematicTesting.Strategies.Feedback.MonitorGuided
 {
@@ -25,7 +28,12 @@ namespace PChecker.SystematicTesting.Strategies.Feedback.MonitorGuided
         /// <summary>
         /// Guides OneLeaderPerElection from its start state to two different leaders.
         /// </summary>
-        internal bool GetLeaderMonitorGuidance(out IMonitorGuidance guidance)
+        internal SequenceMonitorGuidance GetLeaderSequenceGuidance()
+        {
+            return CreateTwoEventGuidance(GetLeaderEvent(), "leader", "chosenLeader", "NoLeaderChosen", "LeaderChosen");
+        }
+
+        private ASTEvent GetLeaderEvent()
         {
             var observed = _monitorAST.Observes?.Events.ToArray();
             if (observed == null || observed.Length != 1 || observed[0].Name != "eLeaderChosen")
@@ -33,14 +41,19 @@ namespace PChecker.SystematicTesting.Strategies.Feedback.MonitorGuided
                 throw new PInternalException("Leader-election guidance requires the monitor to observe only eLeaderChosen.");
             }
 
-            guidance = CreateTwoEventGuidance(observed[0], "leader", "chosenLeader", "NoLeaderChosen", "LeaderChosen");
-            return true;
+            return observed[0];
         }
 
         /// <summary>
         /// Guides Mutex from its start state to holds by two different nodes with no intervening release.
         /// </summary>
-        internal bool GetMutexMonitorGuidance(out IMonitorGuidance guidance)
+        internal SequenceMonitorGuidance GetMutexSequenceGuidance()
+        {
+            var (hold, _) = GetMutexEvents();
+            return CreateTwoEventGuidance(hold, "node", "heldBy", "WaitForHold", "WaitForRelease");
+        }
+
+        private (ASTEvent Hold, ASTEvent Release) GetMutexEvents()
         {
             var observed = _monitorAST.Observes?.Events.ToArray();
             var hold = observed?.SingleOrDefault(e => e.Name == "eHold");
@@ -51,14 +64,19 @@ namespace PChecker.SystematicTesting.Strategies.Feedback.MonitorGuided
             }
 
             RequireIntegerPayloadField(release, "node");
-            guidance = CreateTwoEventGuidance(hold, "node", "heldBy", "WaitForHold", "WaitForRelease");
-            return true;
+            return (hold, release);
         }
 
         /// <summary>
         /// Guides AtomicityInvariant toward a successful write response for a transaction with no prepare replies.
         /// </summary>
-        internal bool GetAtomicityMonitorGuidance(out IMonitorGuidance guidance)
+        internal SequenceMonitorGuidance GetAtomicitySequenceGuidance()
+        {
+            var (initialize, prepare, acknowledge, write) = GetAtomicityEvents();
+            return CreateAtomicitySequence(initialize, prepare, acknowledge, write);
+        }
+
+        private (ASTEvent Initialize, ASTEvent Prepare, ASTEvent Acknowledge, ASTEvent Write) GetAtomicityEvents()
         {
             var observed = _monitorAST.Observes?.Events.ToArray();
             var initialize = observed?.SingleOrDefault(e => e.Name == "eMonitor_AtomicityInitialize");
@@ -79,7 +97,12 @@ namespace PChecker.SystematicTesting.Strategies.Feedback.MonitorGuided
             RequireIntegerPayloadField(prepare, "transId");
             RequireIntegerPayloadField(acknowledge, "transId");
             RequireIntegerPayloadField(write, "transId");
+            return (initialize, prepare, acknowledge, write);
+        }
 
+        private static SequenceMonitorGuidance CreateAtomicitySequence(ASTEvent initialize, ASTEvent prepare,
+            ASTEvent acknowledge, ASTEvent write)
+        {
             const int participantCount = 3;
             var symbols = new SymbolFactory();
             var initializePayload = symbols.CreateFresh(PrimitiveType.Int);
@@ -135,14 +158,19 @@ namespace PChecker.SystematicTesting.Strategies.Feedback.MonitorGuided
             Require(SymExprFactory.Not(SymExprFactory.Equal(unprepared.Fields["transId"], committedTransactionId)));
             Require(SymExprFactory.Equal(unprepared.Fields["status"], success));
 
-            guidance = new SequenceMonitorGuidance(execution, condition);
-            return true;
+            return new SequenceMonitorGuidance(execution, condition);
         }
 
         /// <summary>
         /// Guides OneValueTaught from the first learned value to a conflicting value.
         /// </summary>
-        internal bool GetOneValueTaughtMonitorGuidance(out IMonitorGuidance guidance)
+        internal SequenceMonitorGuidance GetOneValueTaughtSequenceGuidance()
+        {
+            return CreateTwoEventGuidance(GetLearnEvent(), "v", "decided", "Init", "Init",
+                uninitializedValue: -1);
+        }
+
+        private ASTEvent GetLearnEvent()
         {
             var observed = _monitorAST.Observes?.Events.ToArray();
             if (observed == null || observed.Length != 1 || observed[0].Name != "eLearn")
@@ -150,13 +178,11 @@ namespace PChecker.SystematicTesting.Strategies.Feedback.MonitorGuided
                 throw new PInternalException("OneValueTaught guidance requires the monitor to observe only eLearn.");
             }
 
-            guidance = CreateTwoEventGuidance(observed[0], "v", "decided", "Init", "Init",
-                uninitializedValue: -1);
-            return true;
+            return observed[0];
         }
 
-        private SequenceMonitorGuidance CreateTwoEventGuidance(ASTEvent eventType, string payloadField, string monitorField,
-            string startStateName, string nextStateName, long? uninitializedValue = null)
+        private void ValidateTwoEventMonitor(ASTEvent eventType, string payloadField, string monitorField,
+            string startStateName, string nextStateName)
         {
             RequireIntegerPayloadField(eventType, payloadField);
 
@@ -178,7 +204,12 @@ namespace PChecker.SystematicTesting.Strategies.Feedback.MonitorGuided
                 throw new PInternalException($"Guidance for '{_monitorAST.Name}' requires '{eventType.Name}' handlers " +
                     $"in both '{startStateName}' and '{nextStateName}'.");
             }
+        }
 
+        private SequenceMonitorGuidance CreateTwoEventGuidance(ASTEvent eventType, string payloadField, string monitorField,
+            string startStateName, string nextStateName, long? uninitializedValue = null)
+        {
+            ValidateTwoEventMonitor(eventType, payloadField, monitorField, startStateName, nextStateName);
             // The first handler overwrites the tracked field before the second handler reads it.
             var symbols = new SymbolFactory();
             var payloadType = eventType.PayloadType.Canonicalize();
@@ -199,6 +230,74 @@ namespace PChecker.SystematicTesting.Strategies.Feedback.MonitorGuided
                 new SymEvent(eventType, firstPayload),
                 new SymEvent(eventType, secondPayload)
             }, condition);
+        }
+
+        internal AutomatonMonitorGuidance GetLeaderAutomatonGuidance() =>
+            CreateValueAutomaton(GetLeaderEvent(), "leader", "chosenLeader", "NoLeaderChosen", "LeaderChosen");
+
+        internal AutomatonMonitorGuidance GetOneValueTaughtAutomatonGuidance() =>
+            CreateValueAutomaton(GetLearnEvent(), "v", "decided", "Init", "Init", uninitializedValue: -1);
+
+        internal AutomatonMonitorGuidance GetMutexAutomatonGuidance()
+        {
+            var (hold, release) = GetMutexEvents();
+            return CreateValueAutomaton(hold, "node", "heldBy", "WaitForHold", "WaitForRelease", release);
+        }
+
+        private AutomatonMonitorGuidance CreateValueAutomaton(ASTEvent eventType, string payloadField,
+            string monitorField, string startName, string nextName, ASTEvent release = null, long? uninitializedValue = null)
+        {
+            ValidateTwoEventMonitor(eventType, payloadField, monitorField, startName, nextName);
+            var symbols = new SymbolFactory();
+            var input = new SymEvent(eventType, symbols.CreateFresh(eventType.PayloadType));
+            var value = ((NamedTupleExpr)input.Payload).Fields[payloadField];
+            var remembered = (SymbolExpr)symbols.CreateFresh(PrimitiveType.Int);
+            var start = new Location();
+            var tracking = new Location(false, remembered);
+            var target = new Location(isTarget: true);
+            var same = Equal(value, remembered);
+            var valid = uninitializedValue is long sentinel
+                ? Not(Equal(value, new ConcreteExpr((PInt)sentinel, PrimitiveType.Int))) : True;
+            var edges = new List<Transition>
+            {
+                new(start, tracking, input, valid, value),
+                new(tracking, tracking, input, same, remembered),
+                new(tracking, target, input, And(valid, Not(same)))
+            };
+            if (release != null)
+            {
+                if (!HandlesEvent(_monitorAST.GetState(nextName), release))
+                    throw new PInternalException($"Mutex guidance requires a release handler in {nextName}.");
+                var released = new SymEvent(release, symbols.CreateFresh(release.PayloadType));
+                var byOwner = Equal(((NamedTupleExpr)released.Payload).Fields[payloadField], remembered);
+                edges.Add(new Transition(tracking, start, released, byOwner));
+                edges.Add(new Transition(tracking, tracking, released, Not(byOwner), remembered));
+            }
+            return new AutomatonMonitorGuidance(start, edges.ToArray());
+        }
+
+        internal AutomatonMonitorGuidance GetAtomicityAutomatonGuidance()
+        {
+            var (initialize, prepare, acknowledge, write) = GetAtomicityEvents();
+            var symbols = new SymbolFactory();
+            SymEvent Input(ASTEvent e) => new(e, symbols.CreateFresh(e.PayloadType));
+            var setType = new SetType(PrimitiveType.Int);
+            var prepared = (SymbolExpr)symbols.CreateFresh(setType);
+            var start = new Location();
+            var waiting = new Location(false, prepared);
+            var target = new Location(isTarget: true);
+            var reply = Input(prepare);
+            var response = Input(write);
+            var fields = ((NamedTupleExpr)response.Payload).Fields;
+            var violation = And(Equal(fields["status"], RequireEnumPayloadValue(write, "status", "SUCCESS")),
+                Not(new CollectionContainsExpr(prepared, fields["transId"])));
+            return new AutomatonMonitorGuidance(start,
+                new Transition(start, waiting, Input(initialize), True, new ConcreteExpr(new PSet(), setType)),
+                new Transition(waiting, waiting, reply, True,
+                    new SetAddExpr(prepared, ((NamedTupleExpr)reply.Payload).Fields["transId"])),
+                new Transition(waiting, waiting, Input(acknowledge), True, prepared),
+                new Transition(waiting, waiting, response, Not(violation), prepared),
+                new Transition(waiting, target, response, violation));
         }
 
         private static bool HandlesEvent(State state, ASTEvent eventType) =>

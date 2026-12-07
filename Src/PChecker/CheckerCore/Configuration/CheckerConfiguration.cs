@@ -98,6 +98,9 @@ namespace PChecker.Configuration
         [DataMember]
         public MonitorGuidedFeedbackBoundaryMode MonitorGuidedFeedbackBoundary { get; set; }
 
+        [DataMember]
+        public MonitorGuidanceType MonitorGuidedFeedbackGuidance { get; set; } = MonitorGuidanceType.Sequence;
+
         /// <summary>
         /// Number of testing schedules.
         /// </summary>

@@ -24,6 +24,7 @@ namespace Plang.Options
         internal static readonly string[] MonitorGuidedPredictors = { "exact", "null" };
 
         private const string MonitorGuidedFeedbackBoundaryOption = "sch-monitorguidedfeedback-boundary";
+        private const string MonitorGuidedFeedbackGuidanceOption = "sch-monitorguidedfeedback-guidance";
 
         private static readonly IReadOnlyDictionary<string, MonitorGuidedFeedbackBoundaryMode> MonitorGuidedFeedbackBoundaries =
             new Dictionary<string, MonitorGuidedFeedbackBoundaryMode>(StringComparer.OrdinalIgnoreCase)
@@ -163,6 +164,9 @@ namespace Plang.Options
                 "Choose the mutation boundary for --sch-monitorguidedfeedback " +
                 "(best-prefix, random-best-prefix, or random-execution; default: random-execution)")
                 .AllowedValues = MonitorGuidedFeedbackBoundaries.Keys.ToList();
+            schedulingGroup.AddArgument(MonitorGuidedFeedbackGuidanceOption, null,
+                "Choose sequence (default) or automaton guidance for --sch-monitorguidedfeedback")
+                .AllowedValues = new List<string> { "sequence", "automaton" };
 
             var predictors = schedulingGroup.AddArgument("sch-monitorguided-predictor", null,
                 "Choose the monitor-guided predictor (exact or null; default: exact)");
@@ -211,10 +215,11 @@ namespace Plang.Options
                     UpdateConfigurationWithParsedArgument(configuration, arg);
                 }
 
-                if (configuration.SchedulingStrategy != StrategyType.MonitorGuidedFeedback &&
-                    result.Any(arg => arg.LongName == MonitorGuidedFeedbackBoundaryOption))
+                var feedbackOption = result.FirstOrDefault(arg => arg.LongName == MonitorGuidedFeedbackBoundaryOption ||
+                    arg.LongName == MonitorGuidedFeedbackGuidanceOption);
+                if (configuration.SchedulingStrategy != StrategyType.MonitorGuidedFeedback && feedbackOption != null)
                 {
-                    throw new ArgumentException($"The --{MonitorGuidedFeedbackBoundaryOption} option requires --sch-monitorguidedfeedback.");
+                    throw new ArgumentException($"The --{feedbackOption.LongName} option requires --sch-monitorguidedfeedback.");
                 }
 
                 CreateCompilerConfigIfNecessary(configuration, projectFilePath);
@@ -284,6 +289,10 @@ namespace Plang.Options
 
             switch (option.LongName)
             {
+                case MonitorGuidedFeedbackGuidanceOption:
+                    checkerConfiguration.MonitorGuidedFeedbackGuidance =
+                        Enum.Parse<MonitorGuidanceType>((string)option.Value, ignoreCase: true);
+                    break;
                 case MonitorGuidedFeedbackBoundaryOption:
                     checkerConfiguration.MonitorGuidedFeedbackBoundary = MonitorGuidedFeedbackBoundaries[(string)option.Value];
                     break;

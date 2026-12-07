@@ -73,23 +73,12 @@ internal sealed class MonitorGuidedFeedbackStrategy : FeedbackGuidedStrategy
         _replayPlan = new ReplayPlan(seed, seed, ImmutableArray<Reconfiguration>.Empty);
         _monitorAST = monitorAst ?? throw new ArgumentNullException(nameof(monitorAst));
         _monitorAnalyzer = new MonitorAnalyzer(_monitorAST);
-        switch (_monitorAST.Name)
+        _guidance = configuration.MonitorGuidedFeedbackGuidance switch
         {
-            case "OneLeaderPerElection":
-                _monitorAnalyzer.GetLeaderMonitorGuidance(out _guidance);
-                break;
-            case "Mutex":
-                _monitorAnalyzer.GetMutexMonitorGuidance(out _guidance);
-                break;
-            case "AtomicityInvariant":
-                _monitorAnalyzer.GetAtomicityMonitorGuidance(out _guidance);
-                break;
-            case "OneValueTaught":
-                _monitorAnalyzer.GetOneValueTaughtMonitorGuidance(out _guidance);
-                break;
-            default:
-                throw new PInternalException("Unsupported monitor");
-        }
+            MonitorGuidanceType.Sequence => CreateSequenceGuidance(),
+            MonitorGuidanceType.Automaton => CreateAutomatonGuidance(),
+            _ => throw new PInternalException("Unsupported monitor guidance type")
+        };
 
         if (_guidance == null)
             throw new PInternalException("Failed to compute initial monitor guidance");
@@ -98,6 +87,24 @@ internal sealed class MonitorGuidedFeedbackStrategy : FeedbackGuidedStrategy
         _runGuidance = _guidance.StartRun(_solver);
         _initialDistance = _runGuidance.Current is GuidancePosition.Tracking start ? start.RemainingEvents : 0;
     }
+
+    private IMonitorGuidance CreateSequenceGuidance() => _monitorAST.Name switch
+    {
+        "OneLeaderPerElection" => _monitorAnalyzer.GetLeaderSequenceGuidance(),
+        "Mutex" => _monitorAnalyzer.GetMutexSequenceGuidance(),
+        "AtomicityInvariant" => _monitorAnalyzer.GetAtomicitySequenceGuidance(),
+        "OneValueTaught" => _monitorAnalyzer.GetOneValueTaughtSequenceGuidance(),
+        _ => throw new PInternalException("Unsupported monitor")
+    };
+
+    private IMonitorGuidance CreateAutomatonGuidance() => _monitorAST.Name switch
+    {
+        "OneLeaderPerElection" => _monitorAnalyzer.GetLeaderAutomatonGuidance(),
+        "Mutex" => _monitorAnalyzer.GetMutexAutomatonGuidance(),
+        "AtomicityInvariant" => _monitorAnalyzer.GetAtomicityAutomatonGuidance(),
+        "OneValueTaught" => _monitorAnalyzer.GetOneValueTaughtAutomatonGuidance(),
+        _ => throw new PInternalException("Unsupported monitor")
+    };
 
     public override bool PrepareForNextIteration()
     {
