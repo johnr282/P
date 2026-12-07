@@ -18,6 +18,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 PROJECT_FILE = REPO_ROOT / "Src" / "PCompiler" / "PCommandLine" / "PCommandLine.csproj"
 BENCHMARK_ROOT = Path("/home/johnr/purdue/research/mgs/p-benchmark")
 MUTATION_BOUNDARY_POLICIES = ("best-prefix", "random-best-prefix", "random-execution")
+GUIDANCE_TYPES = ("sequence", "automaton")
 TIMELINES_PER_SCHEDULE = "Timelines / schedules"
 STATISTICS = {"Mean": statistics.mean, "Median": statistics.median}
 
@@ -255,14 +256,14 @@ def read_monitor_statistics(directory: Path) -> list[dict[str, float]]:
     return reports
 
 
-def summarize_monitor_statistics(policy: str, reports: list[dict[str, float]], runs: int) -> str:
+def summarize_monitor_statistics(configuration: str, reports: list[dict[str, float]], runs: int) -> str:
     field_values: dict[str, list[float]] = {}
     for report in reports:
         for field, value in report.items():
             field_values.setdefault(field, []).append(value)
 
     lines = [
-        f"Monitor-guided statistics ({policy})",
+        f"Monitor-guided statistics ({configuration})",
         f"Checker reports: {len(reports)} from {runs} runs",
         "",
     ]
@@ -386,17 +387,19 @@ def evaluate_benchmark(
     ]
     strategies.extend(
         (
-            f"monitor-guided-feedback-{policy}",
-            ["--sch-monitorguidedfeedback", "--sch-monitorguidedfeedback-boundary", policy],
-            policy,
+            f"monitor-guided-feedback-{policy}-{guidance}",
+            ["--sch-monitorguidedfeedback", "--sch-monitorguidedfeedback-boundary", policy,
+             "--sch-monitorguidedfeedback-guidance", guidance],
+            f"{policy} {guidance}",
         )
         for policy in MUTATION_BOUNDARY_POLICIES
+        for guidance in GUIDANCE_TYPES
     )
     print(f"Evaluating strategies {', '.join(name for name, _, _ in strategies)}")
 
     report_lines = []
     results = {}
-    for strategy_name, strategy_args, policy in strategies:
+    for strategy_name, strategy_args, configuration in strategies:
         bug_schedules: list[float] = []
         bug_times: list[float] = []
         violating_schedule_lengths: list[float] = []
@@ -444,7 +447,7 @@ def evaluate_benchmark(
                     if summary["bugs"] > 0 and "violating_schedule_length" not in summary:
                         raise ValueError(f"{summary_file} is missing violating_schedule_length")
                     schedule_rate, timeline_count = parse_run_performance(output, summary)
-                    if policy is not None:
+                    if configuration is not None:
                         monitor_reports.extend(read_monitor_statistics(summary_file.parent))
                     break
                 except subprocess.TimeoutExpired as exc:
@@ -490,7 +493,7 @@ def evaluate_benchmark(
             summarize("Timelines explored", timelines_explored),
         ]
         print("\n".join(strategy_summary))
-        display_name = f"MGF {policy.replace('-', ' ')}" if policy else strategy_name
+        display_name = f"MGF {configuration.replace('-', ' ')}" if configuration else strategy_name
         metrics = {
             "Schedules to bug": bug_schedules,
             "Seconds to bug": bug_times,
@@ -506,8 +509,8 @@ def evaluate_benchmark(
         results[display_name] = StrategyResult(runs - never_found, runs, summaries)
         report_lines.extend(["", f"{display_name}:", *strategy_summary])
 
-        if policy is not None:
-            monitor_summary = summarize_monitor_statistics(policy, monitor_reports, runs)
+        if configuration is not None:
+            monitor_summary = summarize_monitor_statistics(configuration, monitor_reports, runs)
             monitor_summary_path = benchmark_output / f"{strategy_name}_monitor_guided_statistics.txt"
             monitor_summary_path.write_text(monitor_summary, encoding="utf-8")
             print(f"Monitor-guided statistics summary written to {monitor_summary_path}")
