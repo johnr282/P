@@ -22,8 +22,9 @@ internal sealed class MonitorGuidedFeedbackStrategy : FeedbackGuidedStrategy
     private readonly Machine _monitorAST;
     private readonly MonitorAnalyzer _monitorAnalyzer;
     private readonly ISolver _solver;
-    private readonly MonitorGuidance _initialGuidance;
-    private MonitorGuidance _runGuidance;
+    private readonly IMonitorGuidance _guidance;
+    private readonly int _initialDistance;
+    private IMonitorGuidanceRun _runGuidance;
     private readonly TimelineDiversity _diversity = new();
     private readonly SeedRandom _seedGenerator;
     private readonly MonitorGuidedFeedbackBoundaryMode _mutationBoundaryMode;
@@ -75,39 +76,40 @@ internal sealed class MonitorGuidedFeedbackStrategy : FeedbackGuidedStrategy
         switch (_monitorAST.Name)
         {
             case "OneLeaderPerElection":
-                _monitorAnalyzer.GetLeaderMonitorGuidance(out _initialGuidance);
+                _monitorAnalyzer.GetLeaderMonitorGuidance(out _guidance);
                 break;
             case "Mutex":
-                _monitorAnalyzer.GetMutexMonitorGuidance(out _initialGuidance);
+                _monitorAnalyzer.GetMutexMonitorGuidance(out _guidance);
                 break;
             case "AtomicityInvariant":
-                _monitorAnalyzer.GetAtomicityMonitorGuidance(out _initialGuidance);
+                _monitorAnalyzer.GetAtomicityMonitorGuidance(out _guidance);
                 break;
             case "OneValueTaught":
-                _monitorAnalyzer.GetOneValueTaughtMonitorGuidance(out _initialGuidance);
+                _monitorAnalyzer.GetOneValueTaughtMonitorGuidance(out _guidance);
                 break;
             default:
                 throw new PInternalException("Unsupported monitor");
         }
 
-        if (_initialGuidance == null)
+        if (_guidance == null)
             throw new PInternalException("Failed to compute initial monitor guidance");
 
-        _runGuidance = _initialGuidance.Clone();
         _solver = new Z3Solver(statistics: Statistics);
+        _runGuidance = _guidance.StartRun(_solver);
+        _initialDistance = _runGuidance.Current is GuidancePosition.Tracking start ? start.RemainingEvents : 0;
     }
 
     public override bool PrepareForNextIteration()
     {
         var hasNextIteration = base.PrepareForNextIteration();
-        _runGuidance = _initialGuidance.Clone();
+        _runGuidance = _guidance.StartRun(_solver);
         _currentRunBestPrefix = null;
         _guidanceInvalidationStep = null;
         return hasNextIteration;
     }
 
     private int CurrentViolationProgress => _currentRunBestPrefix is null
-        ? 0 : _initialGuidance.DistanceToViolation - _currentRunBestPrefix.DistanceToViolation;
+        ? 0 : _initialDistance - _currentRunBestPrefix.DistanceToViolation;
 
     protected override void OnExecutionCompleted()
     {
@@ -159,27 +161,21 @@ internal sealed class MonitorGuidedFeedbackStrategy : FeedbackGuidedStrategy
 
     private void UpdateCurrentRunBestPrefix(MonitorObservationEffect observation)
     {
-        if (_runGuidance is null || observation.Ignored)
-        {
+        if (observation.Ignored || _runGuidance.Current is not GuidancePosition.Tracking previous)
             return;
-        }
 
-        int previousDistance = _runGuidance.DistanceToViolation;
-        bool wasGuidanceValid = _runGuidance.Valid;
-        _runGuidance.Update(observation.ObservedEvent, _solver);
-        if (wasGuidanceValid && !_runGuidance.Valid)
+        var position = _runGuidance.Observe(observation.ObservedEvent);
+        if (position is GuidancePosition.NoMatch)
         {
             _guidanceInvalidationStep = observation.TracePosition;
-        }
-
-        if (_runGuidance.DistanceToViolation >= previousDistance ||
-            !_runGuidance.Valid)
-        {
             return;
         }
 
+        int prefixViolationDistance = position is GuidancePosition.Tracking tracking ? tracking.RemainingEvents : 0;
+        if (prefixViolationDistance >= previous.RemainingEvents)
+            return;
+
         int prefixLength = observation.TracePosition;
-        int prefixViolationDistance = _runGuidance.DistanceToViolation;
         var currentPrefix = new ExecutionPrefix(prefixLength, prefixViolationDistance);
 
         if (ComparePrefixes(currentPrefix, _currentRunBestPrefix))
@@ -309,7 +305,7 @@ internal sealed class MonitorGuidedFeedbackStrategy : FeedbackGuidedStrategy
             return null;
 
         // Prioritize high diversity, low length and violationDistance
-        double progress = 1.0 - (double)violationDistance / _initialGuidance.DistanceToViolation;
+        double progress = 1.0 - (double)violationDistance / _initialDistance;
 
         // JR TODO: Even with unbounded schedules, still want to prioritize shorter prefixes
         double remainingBudgetFraction = !boundedSchedules

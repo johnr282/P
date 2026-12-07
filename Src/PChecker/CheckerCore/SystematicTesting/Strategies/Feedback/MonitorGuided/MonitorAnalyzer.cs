@@ -25,7 +25,7 @@ namespace PChecker.SystematicTesting.Strategies.Feedback.MonitorGuided
         /// <summary>
         /// Guides OneLeaderPerElection from its start state to two different leaders.
         /// </summary>
-        internal bool GetLeaderMonitorGuidance(out MonitorGuidance guidance)
+        internal bool GetLeaderMonitorGuidance(out IMonitorGuidance guidance)
         {
             var observed = _monitorAST.Observes?.Events.ToArray();
             if (observed == null || observed.Length != 1 || observed[0].Name != "eLeaderChosen")
@@ -40,7 +40,7 @@ namespace PChecker.SystematicTesting.Strategies.Feedback.MonitorGuided
         /// <summary>
         /// Guides Mutex from its start state to holds by two different nodes with no intervening release.
         /// </summary>
-        internal bool GetMutexMonitorGuidance(out MonitorGuidance guidance)
+        internal bool GetMutexMonitorGuidance(out IMonitorGuidance guidance)
         {
             var observed = _monitorAST.Observes?.Events.ToArray();
             var hold = observed?.SingleOrDefault(e => e.Name == "eHold");
@@ -58,7 +58,7 @@ namespace PChecker.SystematicTesting.Strategies.Feedback.MonitorGuided
         /// <summary>
         /// Guides AtomicityInvariant toward a successful write response for a transaction with no prepare replies.
         /// </summary>
-        internal bool GetAtomicityMonitorGuidance(out MonitorGuidance guidance)
+        internal bool GetAtomicityMonitorGuidance(out IMonitorGuidance guidance)
         {
             var observed = _monitorAST.Observes?.Events.ToArray();
             var initialize = observed?.SingleOrDefault(e => e.Name == "eMonitor_AtomicityInitialize");
@@ -83,9 +83,9 @@ namespace PChecker.SystematicTesting.Strategies.Feedback.MonitorGuided
             const int participantCount = 3;
             var symbols = new SymbolFactory();
             var initializePayload = symbols.CreateFresh(PrimitiveType.Int);
-            var execution = new List<(SymEvent e, State state)>
+            var execution = new List<SymEvent>
             {
-                (new SymEvent(initialize, initializePayload), startState)
+                new SymEvent(initialize, initializePayload)
             };
             SymExpr condition = SymExprFactory.Equal(initializePayload,
                 new ConcreteExpr((PInt)participantCount, PrimitiveType.Int));
@@ -93,7 +93,7 @@ namespace PChecker.SystematicTesting.Strategies.Feedback.MonitorGuided
             NamedTupleExpr AddEvent(ASTEvent eventType)
             {
                 var payload = (NamedTupleExpr)symbols.CreateFresh(eventType.PayloadType.Canonicalize());
-                execution.Add((new SymEvent(eventType, payload), waitState));
+                execution.Add(new SymEvent(eventType, payload));
                 return payload;
             }
 
@@ -127,7 +127,7 @@ namespace PChecker.SystematicTesting.Strategies.Feedback.MonitorGuided
             AddParticipantReplies(acknowledge, "decision", "COMMIT");
 
             var success = RequireEnumPayloadValue(write, "status", "SUCCESS");
-            execution.Add((new SymEvent(write, committed), waitState));
+            execution.Add(new SymEvent(write, committed));
             Require(SymExprFactory.Equal(committed.Fields["status"], success));
 
             // A successful write can precede the benchmark's spurious success for another transaction.
@@ -135,14 +135,14 @@ namespace PChecker.SystematicTesting.Strategies.Feedback.MonitorGuided
             Require(SymExprFactory.Not(SymExprFactory.Equal(unprepared.Fields["transId"], committedTransactionId)));
             Require(SymExprFactory.Equal(unprepared.Fields["status"], success));
 
-            guidance = new MonitorGuidance(execution, condition);
+            guidance = new SequenceMonitorGuidance(execution, condition);
             return true;
         }
 
         /// <summary>
         /// Guides OneValueTaught from the first learned value to a conflicting value.
         /// </summary>
-        internal bool GetOneValueTaughtMonitorGuidance(out MonitorGuidance guidance)
+        internal bool GetOneValueTaughtMonitorGuidance(out IMonitorGuidance guidance)
         {
             var observed = _monitorAST.Observes?.Events.ToArray();
             if (observed == null || observed.Length != 1 || observed[0].Name != "eLearn")
@@ -155,7 +155,7 @@ namespace PChecker.SystematicTesting.Strategies.Feedback.MonitorGuided
             return true;
         }
 
-        private MonitorGuidance CreateTwoEventGuidance(ASTEvent eventType, string payloadField, string monitorField,
+        private SequenceMonitorGuidance CreateTwoEventGuidance(ASTEvent eventType, string payloadField, string monitorField,
             string startStateName, string nextStateName, long? uninitializedValue = null)
         {
             RequireIntegerPayloadField(eventType, payloadField);
@@ -194,10 +194,10 @@ namespace PChecker.SystematicTesting.Strategies.Feedback.MonitorGuided
                 condition = SymExprFactory.And(condition, SymExprFactory.Not(SymExprFactory.Equal(secondValue, unset)));
             }
 
-            return new MonitorGuidance(new[]
+            return new SequenceMonitorGuidance(new[]
             {
-                (new SymEvent(eventType, firstPayload), startState),
-                (new SymEvent(eventType, secondPayload), nextState)
+                new SymEvent(eventType, firstPayload),
+                new SymEvent(eventType, secondPayload)
             }, condition);
         }
 
