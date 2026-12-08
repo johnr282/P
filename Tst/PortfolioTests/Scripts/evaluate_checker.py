@@ -52,21 +52,39 @@ BENCHMARKS = {
     ),
     "two-phase-commit": Benchmark(
         directory=BENCHMARK_ROOT / "two-phase-commit",
-        project="TwoPhaseCommit-Unreliable-Nondeterministic.pproj",
+        project="TwoPhaseCommit-MistakenRetry-Unreliable-Nondeterministic.pproj",
         project_dll=(
-            "PGenerated/TwoPhaseCommit/UnreliableNondeterministic/PChecker/net8.0/"
-            "TwoPhaseCommitUnreliableNetworkNondeterministicTimer.dll"
+            "PGenerated/MistakenRetry/UnreliableNondeterministic/PChecker/net8.0/"
+            "TwoPhaseCommitMistakenRetryUnreliableNetworkNondeterministicTimer.dll"
         ),
         test_case="tcMultipleClientsNoFailureAtomicity",
     ),
     "single-decree-paxos": Benchmark(
         directory=BENCHMARK_ROOT / "single-decree-paxos",
-        project="SingleDecreePaxos-Unreliable-Nondeterministic.pproj",
+        project="SingleDecreePaxos-EqualBallotPrepare-Unreliable-Nondeterministic.pproj",
+        project_dll=(
+            "PGenerated/EqualBallotPrepare/UnreliableNondeterministic/PChecker/net8.0/"
+            "SingleDecreePaxosEqualBallotPrepareUnreliableNetworkNondeterministicTimer.dll"
+        ),
+        test_case="testBasicPaxos2on3",
+    ),
+    "single-decree-paxos-first-prepare-reply": Benchmark(
+        directory=BENCHMARK_ROOT / "single-decree-paxos",
+        project="SingleDecreePaxos-FirstPrepareReply-Unreliable-Nondeterministic.pproj",
+        project_dll=(
+            "PGenerated/FirstPrepareReply/UnreliableNondeterministic/PChecker/net8.0/"
+            "SingleDecreePaxosFirstPrepareReplyUnreliableNetworkNondeterministicTimer.dll"
+        ),
+        test_case="testBasicPaxos2on3",
+    ),
+    "raft": Benchmark(
+        directory=BENCHMARK_ROOT / "raft",
+        project="Raft-Unreliable-Nondeterministic.pproj",
         project_dll=(
             "PGenerated/UnreliableNondeterministic/PChecker/net8.0/"
-            "SingleDecreePaxosUnreliableNetworkNondeterministicTimer.dll"
+            "RaftUnreliableNetworkNondeterministicTimer.dll"
         ),
-        test_case="testBasicPaxos3on1",
+        test_case="oneClientThreeServersUnreliableOneLeader",
     ),
 }
 
