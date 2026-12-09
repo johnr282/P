@@ -91,6 +91,7 @@ internal sealed class MonitorGuidedFeedbackStrategy : FeedbackGuidedStrategy
     private IMonitorGuidance CreateSequenceGuidance() => _monitorAST.Name switch
     {
         "OneLeaderPerElection" => _monitorAnalyzer.GetLeaderSequenceGuidance(),
+        "SafetyOneLeader" => _monitorAnalyzer.GetSafetyOneLeaderSequenceGuidance(),
         "Mutex" => _monitorAnalyzer.GetMutexSequenceGuidance(),
         "AtomicityInvariant" => _monitorAnalyzer.GetAtomicitySequenceGuidance(),
         "OneValueTaught" => _monitorAnalyzer.GetOneValueTaughtSequenceGuidance(),
@@ -100,6 +101,7 @@ internal sealed class MonitorGuidedFeedbackStrategy : FeedbackGuidedStrategy
     private IMonitorGuidance CreateAutomatonGuidance() => _monitorAST.Name switch
     {
         "OneLeaderPerElection" => _monitorAnalyzer.GetLeaderAutomatonGuidance(),
+        "SafetyOneLeader" => _monitorAnalyzer.GetSafetyOneLeaderAutomatonGuidance(),
         "Mutex" => _monitorAnalyzer.GetMutexAutomatonGuidance(),
         "AtomicityInvariant" => _monitorAnalyzer.GetAtomicityAutomatonGuidance(),
         "OneValueTaught" => _monitorAnalyzer.GetOneValueTaughtAutomatonGuidance(),

@@ -167,7 +167,18 @@ internal sealed class AutomatonMonitorGuidance : IMonitorGuidance
             case UnaryExpr { Op: UnaryOpType.Not } negation:
                 return !(PBool)Value(negation.SubExpr);
             case CollectionContainsExpr contains:
-                return (PBool)((PSet)Value(contains.Collection)).Contains(Value(contains.Item));
+                return Value(contains.Collection) switch
+                {
+                    PSet items => (PBool)items.Contains(Value(contains.Item)),
+                    PMap map => (PBool)map.ContainsKey(Value(contains.Item)),
+                    _ => throw new NotSupportedException($"Unsupported automaton membership expression {contains}.")
+                };
+            case CollectionAccessExpr access when Value(access.Collection) is PMap map:
+                return map[Value(access.Index)];
+            case CollectionInsertExpr insert when Value(insert.Collection) is PMap source:
+                var extended = (PMap)source.Clone();
+                extended.Add(Value(insert.Index), Value(insert.Value));
+                return extended;
             case SetAddExpr add:
                 var set = (PSet)Value(add.Set);
                 var item = Value(add.Value);

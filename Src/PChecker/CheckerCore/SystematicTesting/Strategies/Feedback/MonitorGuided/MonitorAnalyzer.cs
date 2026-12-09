@@ -33,6 +33,66 @@ namespace PChecker.SystematicTesting.Strategies.Feedback.MonitorGuided
             return CreateTwoEventGuidance(GetLeaderEvent(), "leader", "chosenLeader", "NoLeaderChosen", "LeaderChosen");
         }
 
+        private (ASTEvent Event, MapType Leaders) GetSafetyOneLeaderInputs()
+        {
+            var observed = _monitorAST.Observes?.Events.ToArray();
+            var start = _monitorAST.StartState;
+            if (observed?.Length != 1 || observed[0].Name != "eBecomeLeader" ||
+                start?.Name != "Init" || !HandlesEvent(start, observed[0]))
+            {
+                throw new PInternalException("SafetyOneLeader guidance requires Init to handle its only observed event, eBecomeLeader.");
+            }
+
+            var becomeLeader = observed[0];
+            RequireIntegerPayloadField(becomeLeader, "term");
+            if (becomeLeader.PayloadType.Canonicalize() is not NamedTupleType payload ||
+                !payload.LookupEntry("leader", out var leader) ||
+                !_monitorAST.LookupEntry("termToLeader", out var field) ||
+                field.Type.Canonicalize() is not MapType leaders ||
+                !leaders.KeyType.IsSameTypeAs(PrimitiveType.Int) || !leaders.ValueType.IsSameTypeAs(leader.Type))
+            {
+                throw new PInternalException("SafetyOneLeader guidance requires termToLeader to map integer terms to the eBecomeLeader leader type.");
+            }
+            return (becomeLeader, leaders);
+        }
+
+        internal SequenceMonitorGuidance GetSafetyOneLeaderSequenceGuidance()
+        {
+            var (becomeLeader, _) = GetSafetyOneLeaderInputs();
+            var symbols = new SymbolFactory();
+            var first = (NamedTupleExpr)symbols.CreateFresh(becomeLeader.PayloadType);
+            var second = (NamedTupleExpr)symbols.CreateFresh(becomeLeader.PayloadType);
+            var violation = And(Equal(first.Fields["term"], second.Fields["term"]),
+                Not(Equal(first.Fields["leader"], second.Fields["leader"])));
+            return new SequenceMonitorGuidance(new[]
+            {
+                new SymEvent(becomeLeader, first),
+                new SymEvent(becomeLeader, second)
+            }, violation);
+        }
+
+        internal AutomatonMonitorGuidance GetSafetyOneLeaderAutomatonGuidance()
+        {
+            var (becomeLeader, mapType) = GetSafetyOneLeaderInputs();
+            var symbols = new SymbolFactory();
+            var payload = (NamedTupleExpr)symbols.CreateFresh(becomeLeader.PayloadType);
+            var input = new SymEvent(becomeLeader, payload);
+            var term = payload.Fields["term"];
+            var leader = payload.Fields["leader"];
+            var leaders = (SymbolExpr)symbols.CreateFresh(mapType);
+            var known = new CollectionContainsExpr(leaders, term);
+            var same = Equal(new CollectionAccessExpr(leaders, term, mapType.ValueType), leader);
+            var empty = new ConcreteExpr(new PMap(), mapType);
+            var start = new Location();
+            var tracking = new Location(false, leaders);
+            var target = new Location(isTarget: true);
+            return new AutomatonMonitorGuidance(start,
+                new Transition(start, tracking, input, True, new CollectionInsertExpr(empty, term, leader)),
+                new Transition(tracking, tracking, input, Not(known), new CollectionInsertExpr(leaders, term, leader)),
+                new Transition(tracking, tracking, input, And(known, same), leaders),
+                new Transition(tracking, target, input, And(known, Not(same))));
+        }
+
         private ASTEvent GetLeaderEvent()
         {
             var observed = _monitorAST.Observes?.Events.ToArray();
